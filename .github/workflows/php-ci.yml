@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-      - feature/laravel-routing-controllers
+      - feature/clean-architecture-sentry
   pull_request:
     branches:
       - main

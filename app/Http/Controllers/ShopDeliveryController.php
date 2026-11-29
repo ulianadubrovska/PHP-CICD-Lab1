@@ -4,20 +4,21 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Models\Delivery;
-use App\Models\Order;
+use App\Http\Requests\Delivery\StoreDeliveryRequest;
+use App\Http\Requests\Delivery\UpdateDeliveryRequest;
+use App\Services\DeliveryService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 class ShopDeliveryController extends Controller
 {
+    public function __construct(
+        private readonly DeliveryService $deliveryService
+    ) {}
+
     public function index(): View
     {
-        $deliveries = Delivery::with('order.user')
-            ->orderByDesc('id')
-            ->paginate(10);
+        $deliveries = $this->deliveryService->getPaginatedList();
 
         return view('deliveries.index', compact('deliveries'));
     }
@@ -26,45 +27,15 @@ class ShopDeliveryController extends Controller
     {
         return view('deliveries.form', [
             'delivery' => null,
-            'orders' => Order::with('user')
-                ->orderByDesc('id')
-                ->get(),
+            'orders' => $this->deliveryService->getOrders(),
         ]);
     }
 
-    private function validatedData(
-        Request $request,
-        ?Delivery $delivery = null
-    ): array {
-        return $request->validate([
-            'order_id' => [
-                'required',
-                'integer',
-                'exists:orders,id',
-                Rule::unique('deliveries', 'order_id')
-                    ->ignore($delivery?->id),
-            ],
-            'delivery_method' => ['required', 'string', 'max:100'],
-            'recipient_name' => ['required', 'string', 'max:255'],
-            'recipient_phone' => ['required', 'string', 'max:30'],
-            'city' => ['required', 'string', 'max:255'],
-            'address' => ['required', 'string', 'max:500'],
-            'postal_code' => ['nullable', 'string', 'max:20'],
-            'status' => [
-                'required',
-                Rule::in(['pending', 'shipped', 'delivered']),
-            ],
-        ]);
-    }
-
-    public function store(Request $request): RedirectResponse
+    public function store(StoreDeliveryRequest $request): RedirectResponse
     {
-        $validated = $this->validatedData($request);
-
-        $validated['delivered_at'] =
-            $validated['status'] === 'delivered' ? now() : null;
-
-        Delivery::create($validated);
+        $this->deliveryService->createDelivery(
+            $request->validated()
+        );
 
         return redirect()
             ->route('shop.deliveries.index')
@@ -74,24 +45,21 @@ class ShopDeliveryController extends Controller
     public function edit(int $id): View
     {
         return view('deliveries.form', [
-            'delivery' => Delivery::findOrFail($id),
-            'orders' => Order::with('user')
-                ->orderByDesc('id')
-                ->get(),
+            'delivery' => $this->deliveryService->getDelivery($id),
+            'orders' => $this->deliveryService->getOrders(),
         ]);
     }
 
-    public function update(Request $request, int $id): RedirectResponse
-    {
-        $delivery = Delivery::findOrFail($id);
-        $validated = $this->validatedData($request, $delivery);
+    public function update(
+        UpdateDeliveryRequest $request,
+        int $id
+    ): RedirectResponse {
+        $delivery = $this->deliveryService->getDelivery($id);
 
-        $validated['delivered_at'] =
-            $validated['status'] === 'delivered'
-                ? ($delivery->delivered_at ?? now())
-                : null;
-
-        $delivery->update($validated);
+        $this->deliveryService->updateDelivery(
+            $delivery,
+            $request->validated()
+        );
 
         return redirect()
             ->route('shop.deliveries.index')
@@ -100,7 +68,9 @@ class ShopDeliveryController extends Controller
 
     public function destroy(int $id): RedirectResponse
     {
-        Delivery::findOrFail($id)->delete();
+        $delivery = $this->deliveryService->getDelivery($id);
+
+        $this->deliveryService->deleteDelivery($delivery);
 
         return redirect()
             ->route('shop.deliveries.index')

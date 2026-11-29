@@ -4,21 +4,21 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Models\Product;
-use App\Models\Review;
-use App\Models\User;
+use App\Http\Requests\Review\StoreReviewRequest;
+use App\Http\Requests\Review\UpdateReviewRequest;
+use App\Services\ReviewService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 class ShopReviewController extends Controller
 {
+    public function __construct(
+        private readonly ReviewService $reviewService
+    ) {}
+
     public function index(): View
     {
-        $reviews = Review::with(['user', 'product'])
-            ->latest()
-            ->paginate(10);
+        $reviews = $this->reviewService->getPaginatedList();
 
         return view('reviews.index', compact('reviews'));
     }
@@ -27,68 +27,55 @@ class ShopReviewController extends Controller
     {
         return view('reviews.form', [
             'review' => null,
-            'users' => User::orderBy('name')->get(),
-            'products' => Product::orderBy('name')->get(),
+            'users' => $this->reviewService->getUsers(),
+            'products' => $this->reviewService->getProducts(),
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(StoreReviewRequest $request): RedirectResponse
     {
-        $validated = $request->validate([
-            'user_id' => ['required', 'exists:users,id'],
-            'product_id' => [
-                'required',
-                'exists:products,id',
-                Rule::unique('reviews', 'product_id')
-                    ->where('user_id', $request->input('user_id')),
-            ],
-            'rating' => ['required', 'integer', 'between:1,5'],
-            'comment' => ['nullable', 'string', 'max:2000'],
-        ]);
+        $this->reviewService->createReview(
+            $request->validated()
+        );
 
-        Review::create($validated);
-
-        return redirect()->route('shop.reviews.index')
+        return redirect()
+            ->route('shop.reviews.index')
             ->with('success', 'Відгук успішно додано!');
     }
 
     public function edit(int $id): View
     {
         return view('reviews.form', [
-            'review' => Review::findOrFail($id),
-            'users' => User::orderBy('name')->get(),
-            'products' => Product::orderBy('name')->get(),
+            'review' => $this->reviewService->getReview($id),
+            'users' => $this->reviewService->getUsers(),
+            'products' => $this->reviewService->getProducts(),
         ]);
     }
 
-    public function update(Request $request, int $id): RedirectResponse
-    {
-        $review = Review::findOrFail($id);
+    public function update(
+        UpdateReviewRequest $request,
+        int $id
+    ): RedirectResponse {
+        $review = $this->reviewService->getReview($id);
 
-        $validated = $request->validate([
-            'user_id' => ['required', 'exists:users,id'],
-            'product_id' => [
-                'required',
-                'exists:products,id',
-                Rule::unique('reviews', 'product_id')
-                    ->where('user_id', $request->input('user_id'))
-                    ->ignore($review->id),
-            ],
-            'rating' => ['required', 'integer', 'between:1,5'],
-            'comment' => ['nullable', 'string', 'max:2000'],
-        ]);
+        $this->reviewService->updateReview(
+            $review,
+            $request->validated()
+        );
 
-        $review->update($validated);
-
-        return redirect()->route('shop.reviews.index')
+        return redirect()
+            ->route('shop.reviews.index')
             ->with('success', 'Відгук успішно оновлено!');
     }
 
     public function destroy(int $id): RedirectResponse
     {
-        Review::findOrFail($id)->delete();
+        $review = $this->reviewService->getReview($id);
 
-        return redirect()->route('shop.reviews.index')
+        $this->reviewService->deleteReview($review);
+
+        return redirect()
+            ->route('shop.reviews.index')
             ->with('success', 'Відгук успішно видалено!');
     }
 }

@@ -5,100 +5,73 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Product\StoreProductRequest;
+use App\Http\Requests\Product\UpdateProductRequest;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
+use App\Services\ProductService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\Rule;
 
 class ProductApiController extends Controller
 {
+    public function __construct(
+        private readonly ProductService $productService
+    ) {}
+
     public function index(): AnonymousResourceCollection
     {
-        $products = Product::query()
-            ->with('category')
-            ->withCount('reviews')
-            ->orderByDesc('id')
-            ->paginate(10);
-
-        return ProductResource::collection($products);
+        return ProductResource::collection(
+            $this->productService->getPaginatedList()
+        );
     }
 
-    public function show(int $id): ProductResource
+    public function show(Product $product): ProductResource
     {
-        $product = Product::with('category')
-            ->withCount('reviews')
-            ->findOrFail($id);
+        $product->load(['category', 'reviews.user'])
+            ->loadCount('reviews');
 
         return new ProductResource($product);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(StoreProductRequest $request): JsonResponse
     {
         Gate::authorize('create', Product::class);
 
-        $data = $request->validate([
-            'name' => ['required', 'string', 'min:3', 'max:255'],
-            'sku' => ['required', 'string', 'max:100', 'unique:products,sku'],
-            'category_id' => ['required', 'integer', 'exists:categories,id'],
-            'description' => ['nullable', 'string'],
-            'price' => ['required', 'numeric', 'min:0'],
-            'stock_quantity' => ['required', 'integer', 'min:0'],
-            'is_active' => ['required', 'boolean'],
-        ]);
+        $product = $this->productService->createProduct(
+            $request->validated(),
+            $request->user()
+        );
 
-        $product = $request->user()
-            ->products()
-            ->create($data);
-
-        return (new ProductResource($product->load('category')))
+        return (new ProductResource($product))
             ->response()
             ->setStatusCode(201);
     }
 
-    public function update(Request $request, int $id): ProductResource
-    {
-        $product = Product::findOrFail($id);
-
+    public function update(
+        UpdateProductRequest $request,
+        Product $product
+    ): ProductResource {
         Gate::authorize('update', $product);
 
-        $data = $request->validate([
-            'name' => ['required', 'string', 'min:3', 'max:255'],
-            'sku' => [
-                'required',
-                'string',
-                'max:100',
-                Rule::unique('products', 'sku')->ignore($product->id),
-            ],
-            'category_id' => ['required', 'integer', 'exists:categories,id'],
-            'description' => ['nullable', 'string'],
-            'price' => ['required', 'numeric', 'min:0'],
-            'stock_quantity' => ['required', 'integer', 'min:0'],
-            'is_active' => ['required', 'boolean'],
-        ]);
-
-        $product->update($data);
-
         return new ProductResource(
-            $product->refresh()->load('category')
+            $this->productService->updateProduct(
+                $product,
+                $request->validated()
+            )
         );
     }
 
-    public function destroy(int $id): JsonResponse
+    public function destroy(Product $product): JsonResponse
     {
-        $product = Product::findOrFail($id);
-
         Gate::authorize('delete', $product);
 
-        if ($product->orderItems()->exists()) {
+        if (! $this->productService->deleteProduct($product)) {
             return response()->json([
                 'message' => 'Не можна видалити товар, який є в замовленнях.',
             ], 409);
         }
-
-        $product->delete();
 
         return response()->json([
             'message' => 'Товар успішно видалено.',

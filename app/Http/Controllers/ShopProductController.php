@@ -4,33 +4,31 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Product\StoreProductRequest;
+use App\Http\Requests\Product\UpdateProductRequest;
 use App\Models\Category;
 use App\Models\Product;
+use App\Services\ProductService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\Rule;
 
 class ShopProductController extends Controller
 {
+    public function __construct(
+        private readonly ProductService $productService
+    ) {}
+
     public function index(): View
     {
-        $products = Product::query()
-            ->with('category')
-            ->withCount('reviews')
-            ->orderByDesc('id')
-            ->paginate(10);
+        $products = $this->productService->getPaginatedList();
 
         return view('catalog.index', compact('products'));
     }
 
     public function show(int $id): View
     {
-        $product = Product::with([
-            'category',
-            'reviews.user',
-        ])->findOrFail($id);
+        $product = $this->productService->getProduct($id);
 
         return view('catalog.show', compact('product'));
     }
@@ -44,22 +42,14 @@ class ShopProductController extends Controller
         return view('catalog.create', compact('categories'));
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(StoreProductRequest $request): RedirectResponse
     {
         Gate::authorize('create', Product::class);
 
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'min:3', 'max:255'],
-            'sku' => ['required', 'string', 'max:100', 'unique:products,sku'],
-            'category_id' => ['required', 'exists:categories,id'],
-            'description' => ['nullable', 'string'],
-            'price' => ['required', 'numeric', 'min:0'],
-            'stock_quantity' => ['required', 'integer', 'min:0'],
-            'is_active' => ['required', 'boolean'],
-        ]);
-
-        // Власником нового товару стає поточний користувач.
-        $request->user()->products()->create($validated);
+        $this->productService->createProduct(
+            $request->validated(),
+            $request->user()
+        );
 
         return redirect()
             ->route('shop.catalog.index')
@@ -77,28 +67,18 @@ class ShopProductController extends Controller
         return view('catalog.edit', compact('product', 'categories'));
     }
 
-    public function update(Request $request, int $id): RedirectResponse
-    {
+    public function update(
+        UpdateProductRequest $request,
+        int $id
+    ): RedirectResponse {
         $product = Product::findOrFail($id);
 
         Gate::authorize('update', $product);
 
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'min:3', 'max:255'],
-            'sku' => [
-                'required',
-                'string',
-                'max:100',
-                Rule::unique('products', 'sku')->ignore($product->id),
-            ],
-            'category_id' => ['required', 'exists:categories,id'],
-            'description' => ['nullable', 'string'],
-            'price' => ['required', 'numeric', 'min:0'],
-            'stock_quantity' => ['required', 'integer', 'min:0'],
-            'is_active' => ['required', 'boolean'],
-        ]);
-
-        $product->update($validated);
+        $this->productService->updateProduct(
+            $product,
+            $request->validated()
+        );
 
         return redirect()
             ->route('shop.catalog.index')
@@ -111,13 +91,11 @@ class ShopProductController extends Controller
 
         Gate::authorize('delete', $product);
 
-        if ($product->orderItems()->exists()) {
+        if (! $this->productService->deleteProduct($product)) {
             return redirect()
                 ->route('shop.catalog.index')
                 ->with('error', 'Не можна видалити товар, який є в замовленнях.');
         }
-
-        $product->delete();
 
         return redirect()
             ->route('shop.catalog.index')

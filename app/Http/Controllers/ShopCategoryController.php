@@ -4,19 +4,21 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Models\Category;
+use App\Http\Requests\Category\StoreCategoryRequest;
+use App\Http\Requests\Category\UpdateCategoryRequest;
+use App\Services\CategoryService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 class ShopCategoryController extends Controller
 {
+    public function __construct(
+        private readonly CategoryService $categoryService
+    ) {}
+
     public function index(): View
     {
-        $categories = Category::withCount('products')
-            ->orderBy('name')
-            ->paginate(10);
+        $categories = $this->categoryService->getPaginatedList();
 
         return view('categories.index', compact('categories'));
     }
@@ -28,61 +30,55 @@ class ShopCategoryController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(StoreCategoryRequest $request): RedirectResponse
     {
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255', 'unique:categories,name'],
-            'slug' => ['required', 'string', 'max:255', 'unique:categories,slug'],
-            'description' => ['nullable', 'string'],
-        ]);
+        $this->categoryService->createCategory(
+            $request->validated()
+        );
 
-        Category::create($validated);
-
-        return redirect()->route('shop.categories.index')
+        return redirect()
+            ->route('shop.categories.index')
             ->with('success', 'Категорію успішно створено!');
     }
 
     public function edit(int $id): View
     {
         return view('categories.form', [
-            'category' => Category::findOrFail($id),
+            'category' => $this->categoryService->getCategory($id),
         ]);
     }
 
-    public function update(Request $request, int $id): RedirectResponse
-    {
-        $category = Category::findOrFail($id);
+    public function update(
+        UpdateCategoryRequest $request,
+        int $id
+    ): RedirectResponse {
+        $category = $this->categoryService->getCategory($id);
 
-        $validated = $request->validate([
-            'name' => [
-                'required', 'string', 'max:255',
-                Rule::unique('categories', 'name')->ignore($id),
-            ],
-            'slug' => [
-                'required', 'string', 'max:255',
-                Rule::unique('categories', 'slug')->ignore($id),
-            ],
-            'description' => ['nullable', 'string'],
-        ]);
+        $this->categoryService->updateCategory(
+            $category,
+            $request->validated()
+        );
 
-        $category->update($validated);
-
-        return redirect()->route('shop.categories.index')
+        return redirect()
+            ->route('shop.categories.index')
             ->with('success', 'Категорію успішно оновлено!');
     }
 
     public function destroy(int $id): RedirectResponse
     {
-        $category = Category::findOrFail($id);
+        $category = $this->categoryService->getCategory($id);
 
-        if ($category->products()->exists()) {
-            return redirect()->route('shop.categories.index')
-                ->with('error', 'Спочатку потрібно перемістити або видалити товари цієї категорії.');
+        if (! $this->categoryService->deleteCategory($category)) {
+            return redirect()
+                ->route('shop.categories.index')
+                ->with(
+                    'error',
+                    'Спочатку потрібно перемістити або видалити товари цієї категорії.'
+                );
         }
 
-        $category->delete();
-
-        return redirect()->route('shop.categories.index')
+        return redirect()
+            ->route('shop.categories.index')
             ->with('success', 'Категорію успішно видалено!');
     }
 }
