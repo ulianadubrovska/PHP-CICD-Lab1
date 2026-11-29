@@ -4,20 +4,21 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Models\Order;
-use App\Models\Payment;
+use App\Http\Requests\Payment\StorePaymentRequest;
+use App\Http\Requests\Payment\UpdatePaymentRequest;
+use App\Services\PaymentService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 class ShopPaymentController extends Controller
 {
+    public function __construct(
+        private readonly PaymentService $paymentService
+    ) {}
+
     public function index(): View
     {
-        $payments = Payment::with('order.user')
-            ->orderByDesc('id')
-            ->paginate(10);
+        $payments = $this->paymentService->getPaginatedList();
 
         return view('payments.index', compact('payments'));
     }
@@ -26,29 +27,15 @@ class ShopPaymentController extends Controller
     {
         return view('payments.form', [
             'payment' => null,
-            'orders' => Order::with('user')->orderByDesc('id')->get(),
+            'orders' => $this->paymentService->getOrders(),
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(StorePaymentRequest $request): RedirectResponse
     {
-        $validated = $request->validate([
-            'order_id' => [
-                'required',
-                'integer',
-                'exists:orders,id',
-                'unique:payments,order_id',
-            ],
-            'payment_method' => ['required', 'string', 'max:100'],
-            'amount' => ['required', 'numeric', 'min:0'],
-            'status' => ['required', Rule::in(['pending', 'paid', 'failed'])],
-        ]);
-
-        $validated['paid_at'] = $validated['status'] === 'paid'
-            ? now()
-            : null;
-
-        Payment::create($validated);
+        $this->paymentService->createPayment(
+            $request->validated()
+        );
 
         return redirect()
             ->route('shop.payments.index')
@@ -58,32 +45,21 @@ class ShopPaymentController extends Controller
     public function edit(int $id): View
     {
         return view('payments.form', [
-            'payment' => Payment::findOrFail($id),
-            'orders' => Order::with('user')->orderByDesc('id')->get(),
+            'payment' => $this->paymentService->getPayment($id),
+            'orders' => $this->paymentService->getOrders(),
         ]);
     }
 
-    public function update(Request $request, int $id): RedirectResponse
-    {
-        $payment = Payment::findOrFail($id);
+    public function update(
+        UpdatePaymentRequest $request,
+        int $id
+    ): RedirectResponse {
+        $payment = $this->paymentService->getPayment($id);
 
-        $validated = $request->validate([
-            'order_id' => [
-                'required',
-                'integer',
-                'exists:orders,id',
-                Rule::unique('payments', 'order_id')->ignore($payment->id),
-            ],
-            'payment_method' => ['required', 'string', 'max:100'],
-            'amount' => ['required', 'numeric', 'min:0'],
-            'status' => ['required', Rule::in(['pending', 'paid', 'failed'])],
-        ]);
-
-        $validated['paid_at'] = $validated['status'] === 'paid'
-            ? ($payment->paid_at ?? now())
-            : null;
-
-        $payment->update($validated);
+        $this->paymentService->updatePayment(
+            $payment,
+            $request->validated()
+        );
 
         return redirect()
             ->route('shop.payments.index')
@@ -92,7 +68,9 @@ class ShopPaymentController extends Controller
 
     public function destroy(int $id): RedirectResponse
     {
-        Payment::findOrFail($id)->delete();
+        $payment = $this->paymentService->getPayment($id);
+
+        $this->paymentService->deletePayment($payment);
 
         return redirect()
             ->route('shop.payments.index')

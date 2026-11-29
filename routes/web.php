@@ -3,6 +3,8 @@
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\DeliveryController;
+use App\Http\Controllers\HealthCheckController;
+use App\Http\Controllers\HomeController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\ProductController;
@@ -18,15 +20,11 @@ use App\Http\Controllers\ShopUserController;
 use App\Http\Controllers\WebAuthController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('home');
-})->name('home');
+Route::get('/', HomeController::class)
+    ->name('home');
 
-Route::get('/health', function () {
-    return response()->json([
-        'status' => 'ok',
-    ]);
-})->name('health');
+Route::get('/health', HealthCheckController::class)
+    ->name('health');
 
 // РњР°СЂС€СЂСѓС‚Рё С‚РѕРІР°СЂС–РІ
 Route::prefix('catalog')->name('catalog.')->group(function () {
@@ -110,91 +108,30 @@ Route::prefix('reviews')->name('reviews.')->group(function () {
         ->name('store');
 });
 
-Route::prefix('shop/catalog')
-    ->name('shop.catalog.')
+Route::prefix('shop')
+    ->name('shop.')
     ->group(function () {
+        Route::resource('catalog', ShopProductController::class)
+            ->only(['create', 'store', 'edit', 'update', 'destroy'])
+            ->parameters(['catalog' => 'id'])
+            ->middleware('auth');
 
-        // Р”РѕСЃС‚СѓРїРЅС– РІСЃС–Рј
-        Route::get('/', [ShopProductController::class, 'index'])
-            ->name('index');
-
-        Route::get('/{id}', [ShopProductController::class, 'show'])
-            ->whereNumber('id')
-            ->name('show');
-
-        // Р›РёС€Рµ РґР»СЏ Р°РІС‚РѕСЂРёР·РѕРІР°РЅРёС… РєРѕСЂРёСЃС‚СѓРІР°С‡С–РІ
-        Route::middleware('auth')->group(function () {
-
-            Route::get('/create', [ShopProductController::class, 'create'])
-                ->name('create');
-
-            Route::post('/', [ShopProductController::class, 'store'])
-                ->name('store');
-
-            Route::get('/{id}/edit', [ShopProductController::class, 'edit'])
-                ->whereNumber('id')
-                ->name('edit');
-
-            Route::put('/{id}', [ShopProductController::class, 'update'])
-                ->whereNumber('id')
-                ->name('update');
-
-            Route::delete('/{id}', [ShopProductController::class, 'destroy'])
-                ->whereNumber('id')
-                ->name('destroy');
-        });
+        Route::resource('catalog', ShopProductController::class)
+            ->only(['index', 'show'])
+            ->parameters(['catalog' => 'id']);
     });
 
-Route::prefix('shop/orders')
-    ->name('shop.orders.')
+Route::prefix('shop')
+    ->name('shop.')
     ->middleware('auth')
     ->group(function () {
-        Route::get('/', [ShopOrderController::class, 'index'])
-            ->name('index');
+        Route::resource('orders', ShopOrderController::class)
+            ->except(['show'])
+            ->parameters(['orders' => 'id']);
 
-        Route::get('/create', [ShopOrderController::class, 'create'])
-            ->name('create');
-
-        Route::post('/', [ShopOrderController::class, 'store'])
-            ->name('store');
-
-        Route::get('/{id}/edit', [ShopOrderController::class, 'edit'])
-            ->whereNumber('id')
-            ->name('edit');
-
-        Route::put('/{id}', [ShopOrderController::class, 'update'])
-            ->whereNumber('id')
-            ->name('update');
-
-        Route::delete('/{id}', [ShopOrderController::class, 'destroy'])
-            ->whereNumber('id')
-            ->name('destroy');
-    });
-
-Route::prefix('shop/categories')
-    ->name('shop.categories.')
-    ->middleware('auth')
-    ->group(function () {
-        Route::get('/', [ShopCategoryController::class, 'index'])
-            ->name('index');
-
-        Route::get('/create', [ShopCategoryController::class, 'create'])
-            ->name('create');
-
-        Route::post('/', [ShopCategoryController::class, 'store'])
-            ->name('store');
-
-        Route::get('/{id}/edit', [ShopCategoryController::class, 'edit'])
-            ->whereNumber('id')
-            ->name('edit');
-
-        Route::put('/{id}', [ShopCategoryController::class, 'update'])
-            ->whereNumber('id')
-            ->name('update');
-
-        Route::delete('/{id}', [ShopCategoryController::class, 'destroy'])
-            ->whereNumber('id')
-            ->name('destroy');
+        Route::resource('categories', ShopCategoryController::class)
+            ->except(['show'])
+            ->parameters(['categories' => 'id']);
     });
 
 Route::prefix('shop/carts')
@@ -221,108 +158,40 @@ Route::prefix('shop/carts')
             ->name('items.destroy');
     });
 
-Route::prefix('shop/reviews')
-    ->name('shop.reviews.')
+Route::prefix('shop')
+    ->name('shop.')
     ->middleware('auth')
     ->group(function () {
-        Route::get('/', [ShopReviewController::class, 'index'])
-            ->name('index');
-
-        Route::get('/create', [ShopReviewController::class, 'create'])
-            ->name('create');
-
-        Route::post('/', [ShopReviewController::class, 'store'])
-            ->name('store');
-
-        Route::get('/{id}/edit', [ShopReviewController::class, 'edit'])
-            ->whereNumber('id')
-            ->name('edit');
-
-        Route::put('/{id}', [ShopReviewController::class, 'update'])
-            ->whereNumber('id')
-            ->name('update');
-
-        Route::delete('/{id}', [ShopReviewController::class, 'destroy'])
-            ->whereNumber('id')
-            ->name('destroy');
+        Route::resource('reviews', ShopReviewController::class)
+            ->except(['show'])
+            ->parameters(['reviews' => 'id']);
     });
 
-Route::prefix('shop/users')
-    ->name('shop.users.')
+Route::prefix('shop')
+    ->name('shop.')
     ->middleware('auth')
     ->group(function () {
-        Route::get('/', [ShopUserController::class, 'index'])
-            ->name('index');
-
-        Route::get('/create', [ShopUserController::class, 'create'])
-            ->name('create');
-
-        Route::post('/', [ShopUserController::class, 'store'])
-            ->name('store');
-
-        Route::get('/{id}/edit', [ShopUserController::class, 'edit'])
-            ->whereNumber('id')
-            ->name('edit');
-
-        Route::put('/{id}', [ShopUserController::class, 'update'])
-            ->whereNumber('id')
-            ->name('update');
-
-        Route::delete('/{id}', [ShopUserController::class, 'destroy'])
-            ->whereNumber('id')
-            ->name('destroy');
+        Route::resource('users', ShopUserController::class)
+            ->except(['show'])
+            ->parameters(['users' => 'id']);
     });
 
-Route::prefix('shop/payments')
-    ->name('shop.payments.')
+Route::prefix('shop')
+    ->name('shop.')
     ->middleware('auth')
     ->group(function () {
-        Route::get('/', [ShopPaymentController::class, 'index'])
-            ->name('index');
-
-        Route::get('/create', [ShopPaymentController::class, 'create'])
-            ->name('create');
-
-        Route::post('/', [ShopPaymentController::class, 'store'])
-            ->name('store');
-
-        Route::get('/{id}/edit', [ShopPaymentController::class, 'edit'])
-            ->whereNumber('id')
-            ->name('edit');
-
-        Route::put('/{id}', [ShopPaymentController::class, 'update'])
-            ->whereNumber('id')
-            ->name('update');
-
-        Route::delete('/{id}', [ShopPaymentController::class, 'destroy'])
-            ->whereNumber('id')
-            ->name('destroy');
+        Route::resource('payments', ShopPaymentController::class)
+            ->except(['show'])
+            ->parameters(['payments' => 'id']);
     });
 
-Route::prefix('shop/deliveries')
-    ->name('shop.deliveries.')
+Route::prefix('shop')
+    ->name('shop.')
     ->middleware('auth')
     ->group(function () {
-        Route::get('/', [ShopDeliveryController::class, 'index'])
-            ->name('index');
-
-        Route::get('/create', [ShopDeliveryController::class, 'create'])
-            ->name('create');
-
-        Route::post('/', [ShopDeliveryController::class, 'store'])
-            ->name('store');
-
-        Route::get('/{id}/edit', [ShopDeliveryController::class, 'edit'])
-            ->whereNumber('id')
-            ->name('edit');
-
-        Route::put('/{id}', [ShopDeliveryController::class, 'update'])
-            ->whereNumber('id')
-            ->name('update');
-
-        Route::delete('/{id}', [ShopDeliveryController::class, 'destroy'])
-            ->whereNumber('id')
-            ->name('destroy');
+        Route::resource('deliveries', ShopDeliveryController::class)
+            ->except(['show'])
+            ->parameters(['deliveries' => 'id']);
     });
 
 Route::middleware('guest')->group(function () {

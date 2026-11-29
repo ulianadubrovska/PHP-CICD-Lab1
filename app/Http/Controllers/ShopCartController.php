@@ -4,88 +4,50 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Models\Cart;
-use App\Models\Product;
+use App\Http\Requests\Cart\StoreCartItemRequest;
+use App\Http\Requests\Cart\UpdateCartItemRequest;
+use App\Services\CartService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 class ShopCartController extends Controller
 {
+    public function __construct(
+        private readonly CartService $cartService
+    ) {}
+
     public function index(): View
     {
-        $carts = Cart::with('user')
-            ->withCount('cartItems')
-            ->orderByDesc('id')
-            ->paginate(10);
+        $carts = $this->cartService->getPaginatedList();
 
         return view('carts.index', compact('carts'));
     }
 
     public function show(int $id): View
     {
-        $cart = Cart::with(['user', 'cartItems.product'])
-            ->findOrFail($id);
+        $cart = $this->cartService->getCart($id);
 
-        $products = Product::where('is_active', true)
-            ->where('stock_quantity', '>', 0)
-            ->orderBy('name')
-            ->get();
+        $products = $this->cartService->getAvailableProducts();
 
-        $totalCents = 0;
+        $total = $this->cartService->calculateTotal($cart);
 
-        foreach ($cart->cartItems as $item) {
-            $priceCents = (int) round(
-                (float) $item->product->price * 100
-            );
-
-            $totalCents += $priceCents * $item->quantity;
-        }
-
-        $total = $totalCents / 100;
-
-        return view('carts.show', compact('cart', 'total', 'products'));
+        return view('carts.show', compact(
+            'cart',
+            'total',
+            'products'
+        ));
     }
 
-    public function storeItem(Request $request, int $id): RedirectResponse
-    {
-        $cart = Cart::findOrFail($id);
+    public function storeItem(
+        StoreCartItemRequest $request,
+        int $id
+    ): RedirectResponse {
+        $cart = $this->cartService->getCart($id);
 
-        $validated = $request->validate([
-            'product_id' => [
-                'required',
-                'integer',
-                Rule::exists('products', 'id')
-                    ->where('is_active', true),
-            ],
-            'quantity' => ['required', 'integer', 'min:1'],
-        ]);
-
-        $product = Product::findOrFail($validated['product_id']);
-
-        $item = $cart->cartItems()
-            ->where('product_id', $product->id)
-            ->first();
-
-        $newQuantity = ($item?->quantity ?? 0)
-            + (int) $validated['quantity'];
-
-        if ($newQuantity > $product->stock_quantity) {
-            throw ValidationException::withMessages([
-                'quantity' => 'Недостатньо товару на складі.',
-            ]);
-        }
-
-        if ($item) {
-            $item->update(['quantity' => $newQuantity]);
-        } else {
-            $cart->cartItems()->create([
-                'product_id' => $product->id,
-                'quantity' => $newQuantity,
-            ]);
-        }
+        $this->cartService->addItem(
+            $cart,
+            $request->validated()
+        );
 
         return redirect()
             ->route('shop.carts.show', $cart->id)
@@ -93,41 +55,30 @@ class ShopCartController extends Controller
     }
 
     public function updateItem(
-        Request $request,
+        UpdateCartItemRequest $request,
         int $id,
         int $itemId
     ): RedirectResponse {
-        $cart = Cart::findOrFail($id);
+        $cart = $this->cartService->getCart($id);
 
-        $item = $cart->cartItems()
-            ->with('product')
-            ->findOrFail($itemId);
-
-        $validated = $request->validate([
-            'quantity' => ['required', 'integer', 'min:1'],
-        ]);
-
-        if ($validated['quantity'] > $item->product->stock_quantity) {
-            throw ValidationException::withMessages([
-                'quantity' => 'Недостатньо товару на складі.',
-            ]);
-        }
-
-        $item->update([
-            'quantity' => $validated['quantity'],
-        ]);
+        $this->cartService->updateItem(
+            $cart,
+            $itemId,
+            (int) $request->validated('quantity')
+        );
 
         return redirect()
             ->route('shop.carts.show', $cart->id)
             ->with('success', 'Кількість товару оновлено!');
     }
 
-    public function destroyItem(int $id, int $itemId): RedirectResponse
-    {
-        $cart = Cart::findOrFail($id);
+    public function destroyItem(
+        int $id,
+        int $itemId
+    ): RedirectResponse {
+        $cart = $this->cartService->getCart($id);
 
-        $item = $cart->cartItems()->findOrFail($itemId);
-        $item->delete();
+        $this->cartService->deleteItem($cart, $itemId);
 
         return redirect()
             ->route('shop.carts.show', $cart->id)

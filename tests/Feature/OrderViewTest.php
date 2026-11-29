@@ -50,11 +50,13 @@ class OrderViewTest extends TestCase
 
         $first = Product::factory()->create([
             'price' => 500,
+            'stock_quantity' => 100,
             'is_active' => true,
         ]);
 
         $second = Product::factory()->create([
             'price' => 300,
+            'stock_quantity' => 100,
             'is_active' => true,
         ]);
 
